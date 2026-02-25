@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd
 import os
 from datetime import datetime
+import hashlib
 
 st.set_page_config(page_title="Smart Hostel Management", layout="wide")
 
@@ -44,15 +45,45 @@ def initialize_files():
             "dinner":["Roti Sabzi","Paneer","Mixed Veg","Veg Biryani","Sabzi","Chana Masala","Special Dinner"]
         }).to_csv(MESS_FILE,index=False)
 
-    if not os.path.exists(USER_FILE):
-        pd.DataFrame([["admin","admin123"],["warden","warden123"]],
-                     columns=["username","password"]).to_csv(USER_FILE,index=False)
+  if not os.path.exists(USER_FILE):
+    pd.DataFrame([
+        ["admin",""],
+        ["warden",""]
+    ], columns=["username","password"]).to_csv(USER_FILE,index=False)
+      def hash_password(password):
+    return hashlib.sha256(password.encode()).hexdigest()
 
 initialize_files()
 
 # =====================================================
 # LOGIN SYSTEM
 # =====================================================
+
+def set_password():
+    st.title("🔑 Set Your Password")
+
+    new_password = st.text_input("New Password", type="password")
+    confirm_password = st.text_input("Confirm Password", type="password")
+
+    if st.button("Set Password"):
+        if new_password != confirm_password:
+            st.error("Passwords do not match")
+            return
+
+        users = pd.read_csv(USER_FILE)
+
+        users.loc[
+            users["username"] == st.session_state["set_password_user"],
+            "password"
+        ] = hash_password(new_password)
+
+        users.to_csv(USER_FILE, index=False)
+
+        st.success("Password Set Successfully! Please Login Again.")
+        st.session_state["set_password_mode"] = False
+        st.rerun()
+
+
 def login():
     st.title("🔐 Smart Hostel Login")
 
@@ -61,18 +92,48 @@ def login():
 
     if st.button("Login"):
         users = pd.read_csv(USER_FILE)
-        user = users[(users["username"]==username) & (users["password"]==password)]
 
-        if not user.empty:
+        user_row = users[users["username"] == username]
+
+        if user_row.empty:
+            st.error("User not found")
+            return
+
+        stored_password = user_row.iloc[0]["password"]
+
+        # FIRST TIME LOGIN
+        if pd.isna(stored_password) or stored_password == "":
+            st.session_state["set_password_user"] = username
+            st.session_state["set_password_mode"] = True
+            st.rerun()
+
+        # NORMAL LOGIN
+        elif stored_password == hash_password(password):
             st.session_state["logged_in"] = True
             st.session_state["username"] = username
             st.success("Login Successful")
             st.rerun()
+
         else:
             st.error("Invalid Credentials")
 
+
+# -----------------------
+# Session Setup
+# -----------------------
 if "logged_in" not in st.session_state:
     st.session_state["logged_in"] = False
+
+if "set_password_mode" not in st.session_state:
+    st.session_state["set_password_mode"] = False
+
+
+# -----------------------
+# Flow Control
+# -----------------------
+if st.session_state["set_password_mode"]:
+    set_password()
+    st.stop()
 
 if not st.session_state["logged_in"]:
     login()
